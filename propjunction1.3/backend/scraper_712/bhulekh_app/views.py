@@ -9,7 +9,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import get_object_or_404
 
 from .models import WorkflowRun
-from .bhulekh.models import PropertyInput, LocationOption, CaptchaPayload, SurveyOption
+from .bhulekh.models import PropertyInput, LocationOption, CaptchaPayload
 from .bhulekh.workflow import BhulekhWorkflow
 from .bhulekh.exceptions import (
     CaptchaExpiredError,
@@ -54,12 +54,6 @@ def capture_bhulekh_session_state(workflow: BhulekhWorkflow) -> dict:
             {"value": opt.value, "text": opt.text, "selected": opt.selected}
             for opt in workflow.state.language_options
         ],
-        "survey_options": [
-            {"value": opt.value, "text": opt.text, "selected": opt.selected}
-            for opt in workflow.state.survey_options
-        ],
-        "full_html": workflow.state.full_html,
-        "html_fragments": dict(workflow.state.html_fragments or {}),
         "captcha": captcha_data,
     }
 
@@ -108,12 +102,6 @@ def restore_bhulekh_workflow(run: WorkflowRun) -> BhulekhWorkflow:
         LocationOption(value=opt["value"], text=opt["text"], selected=opt.get("selected", False))
         for opt in session_state.get("language_options", [])
     ]
-    workflow.state.survey_options = [
-        SurveyOption(value=opt["value"], text=opt["text"], selected=opt.get("selected", False))
-        for opt in session_state.get("survey_options", [])
-    ]
-    workflow.state.full_html = session_state.get("full_html")
-    workflow.state.html_fragments = dict(session_state.get("html_fragments") or {})
     
     captcha_payload = session_state.get("captcha")
     if captcha_payload:
@@ -130,7 +118,6 @@ def restore_bhulekh_workflow(run: WorkflowRun) -> BhulekhWorkflow:
         
     return workflow
 
-<<<<<<< HEAD:propjunction1.3/backend/scraper_712/bhulekh_app/views.py
 # In-memory caches for locations and surveys
 LOCATIONS_CACHE = {
     "districts": [],     # list of dicts: [{"label": "...", "value": "..."}]
@@ -140,29 +127,12 @@ LOCATIONS_CACHE = {
 
 SURVEYS_CACHE = {}      # key: f"{district_value}_{taluka_value}_{village_value}_{survey_number_part1}", value: list of dicts
 
-=======
-
-# In-memory caches for locations and surveys
-LOCATIONS_DATA_FILE = Path(__file__).parent / "locations_data.json"
-SURVEYS_CACHE = {}      # key: f"{district_value}_{taluka_value}_{village_value}_{survey_number_part1}", value: list of dicts
-
-def load_static_locations():
-    if LOCATIONS_DATA_FILE.exists():
-        try:
-            with open(LOCATIONS_DATA_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"Failed to load static locations JSON: {e}")
-    return {"districts": [], "talukas": {}, "villages": {}}
-
->>>>>>> origin/main:backend/bhulekh_app/views.py
 # API Views
 
 def get_locations(request):
-    """Fetch locations from locally stored static data."""
+    """Fetch locations live from Bhulekh or fall back to cached data."""
     district_value = request.GET.get("district_value")
     taluka_value = request.GET.get("taluka_value")
-<<<<<<< HEAD:propjunction1.3/backend/scraper_712/bhulekh_app/views.py
     try:
         # Load districts from cache or fetch live
         districts = LOCATIONS_CACHE["districts"]
@@ -223,38 +193,19 @@ def get_locations(request):
         dist_options = [{"label": "Pune", "value": "27"}]
         tal_options = []
         vil_options = []
-=======
-    
-    data = load_static_locations()
-    districts = data.get("districts") or []
-    
-    talukas = []
-    if district_value:
-        talukas = data.get("talukas", {}).get(district_value) or []
-        
-    villages = []
-    if district_value and taluka_value:
-        cache_key = f"{district_value}_{taluka_value}"
-        villages = data.get("villages", {}).get(cache_key) or []
-        
-    # If the JSON file doesn't exist or is empty, we fall back to static Pune options
-    if not districts:
-        districts = [{"label": "Pune", "value": "27"}]
->>>>>>> origin/main:backend/bhulekh_app/views.py
         if district_value == "27":
-            talukas = [{"label": "Haveli", "value": "1"}]
+            tal_options = [{"label": "Haveli", "value": "1"}]
             if taluka_value == "1":
-                villages = [
+                vil_options = [
                     {"label": "Aundh", "value": "2701001"},
                     {"label": "Baner", "value": "2701002"},
                     {"label": "Balewadi", "value": "2701003"}
                 ]
-                
-    return JsonResponse({
-        "districts": districts,
-        "talukas": talukas,
-        "villages": villages
-    })
+        return JsonResponse({
+            "districts": dist_options,
+            "talukas": tal_options,
+            "villages": vil_options
+        })
 
 def get_surveys(request):
     """Fetch survey options live from Bhulekh matching a search prefix, or fall back to mock subdivisions."""
@@ -312,8 +263,8 @@ def start_workflow(request):
         district = req["district"]
         taluka = req["taluka"]
         village = req["village"]
+        survey_number = req["survey_number"]
         survey_number_part1 = req.get("survey_number_part1")
-        survey_number = req.get("survey_number") or survey_number_part1
         mobile = req.get("mobile")
         language = req.get("language", "en_us")
     except Exception as e:
@@ -336,7 +287,6 @@ def start_workflow(request):
     except Exception as e:
         return JsonResponse({"detail": f"Invalid property input: {str(e)}"}, status=400)
 
-    # Create new WorkflowRun record
     # Create new WorkflowRun record
     db_run = WorkflowRun.objects.create(
         run_id=run_id,
@@ -362,6 +312,9 @@ def start_workflow(request):
         workflow.select_taluka()
         workflow.select_village()
         workflow.search_survey()
+        workflow.select_survey()
+        workflow.set_mobile()
+        workflow.set_language()
         
         captcha = workflow.fetch_captcha()
         
@@ -371,15 +324,11 @@ def start_workflow(request):
         db_run.status = "captcha_required"
         db_run.save()
         
-        # Extract matching survey options to send to frontend
-        survey_opts = [{"label": opt.text, "value": opt.value} for opt in workflow.state.survey_options]
-        
         return JsonResponse({
             "run_id": run_id,
             "status": "captcha_required",
             "captcha_image_base64": captcha.image_base64,
-            "mime_type": captcha.mime_type,
-            "survey_options": survey_opts
+            "mime_type": captcha.mime_type
         })
     except Exception as e:
         db_run.status = "failed"
@@ -396,15 +345,10 @@ def submit_captcha(request):
         req = json.loads(request.body.decode("utf-8"))
         run_id = req["run_id"]
         captcha_text = req["captcha_text"]
-        survey_number = req["survey_number"]  # The exact survey option selected by the user
     except Exception as e:
         return JsonResponse({"detail": f"Invalid JSON body: {str(e)}"}, status=400)
 
     db_run = get_object_or_404(WorkflowRun, run_id=run_id)
-    
-    # Update the final selected survey number in db_run so restore_bhulekh_workflow uses it
-    db_run.survey_number = survey_number
-    db_run.save()
     
     try:
         workflow = restore_bhulekh_workflow(db_run)
@@ -412,17 +356,6 @@ def submit_captcha(request):
         return JsonResponse({"detail": f"Failed to restore workflow session: {str(e)}"}, status=400)
 
     try:
-        # Override step to survey_searched to allow transition
-        workflow.state.step = "survey_searched"
-        
-        # Execute remaining steps
-        workflow.select_survey(survey_number)
-        workflow.set_mobile(db_run.mobile)
-        workflow.set_language(db_run.language)
-        
-        # Set step to captcha_ready to satisfy submit requirement
-        workflow.state.step = "captcha_ready"
-        
         # Submit captcha and execute extraction
         result = workflow.submit_captcha_and_run(captcha_text)
         result_dict = result.to_dict()
@@ -441,12 +374,6 @@ def submit_captcha(request):
         # CAPTCHA failed, reload a new one
         try:
             workflow.state.captcha_attempt_count += 1
-            
-            # Re-fetch captcha
-            workflow.state.step = "survey_searched"
-            workflow.select_survey(survey_number)
-            workflow.set_mobile(db_run.mobile)
-            workflow.set_language(db_run.language)
             new_captcha = workflow.fetch_captcha()
             
             session_state = capture_bhulekh_session_state(workflow)
