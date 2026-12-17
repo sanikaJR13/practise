@@ -21,7 +21,7 @@ import {
   Sun
 } from 'lucide-react';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8002/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api';
 
 export default function App() {
   // Search form state
@@ -164,6 +164,10 @@ export default function App() {
       setErrorMessage('Please fill in all required fields.');
       return;
     }
+    if (!surveyNumber) {
+      setErrorMessage('Please search and select a specific survey option from the dropdown.');
+      return;
+    }
 
     setStatus('initiating');
     setErrorMessage(null);
@@ -178,6 +182,7 @@ export default function App() {
           district,
           taluka,
           village,
+          survey_number: surveyNumber,
           survey_number_part1: surveyNumberPart1,
           mobile: mobileNumber || null,
           language,
@@ -194,10 +199,6 @@ export default function App() {
         setStatus('captcha_pending');
         setCaptchaImage(data.captcha_image_base64);
         setCaptchaMime(data.mime_type || 'image/png');
-        setSurveyOptions(data.survey_options || []);
-        if (data.survey_options && data.survey_options.length > 0) {
-          setSurveyNumber(data.survey_options[0].value);
-        }
       } else {
         // Direct success (if cached or auto-resolved)
         setStatus('success');
@@ -216,14 +217,10 @@ export default function App() {
       setErrorMessage('Please enter the CAPTCHA text.');
       return;
     }
-    if (!surveyNumber) {
-      setErrorMessage('Please select a specific survey option.');
-      return;
-    }
 
     setStatus('executing');
     setErrorMessage(null);
- 
+
     try {
       const res = await fetch(`${API_BASE_URL}/workflows/submit-captcha`, {
         method: 'POST',
@@ -231,7 +228,6 @@ export default function App() {
         body: JSON.stringify({
           run_id: runId,
           captcha_text: captchaText,
-          survey_number: surveyNumber,
         }),
       });
 
@@ -340,11 +336,11 @@ export default function App() {
               <circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3" />
               <path d="M50 20 L60 40 L80 45 L65 60 L70 80 L50 70 L30 80 L35 60 L20 45 L40 40 Z" fill="currentColor" opacity="0.8" />
               <circle cx="50" cy="50" r="12" fill="#f5f3ff" />
-              <text x="50" y="54" fontSize="10" fontWeight="bold" textAnchor="middle" fill="#6366f1">8A</text>
+              <text x="50" y="54" fontSize="10" fontWeight="bold" textAnchor="middle" fill="#6366f1">7/12</text>
             </svg>
           </div>
           <div className="header-title-section">
-            <h1>MahaBhulekh <span>8A Utara</span> Extractor</h1>
+            <h1>MahaBhulekh <span>7/12 Utara</span> Extractor</h1>
             <p>Stateful land record scraper & high-fidelity PDF builder</p>
           </div>
         </div>
@@ -451,19 +447,47 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Khata input */}
-                <div className="form-group">
-                  <label className="form-label">Khata Number (Base) *</label>
-                  <div className="input-container">
-                    <span className="input-icon-left"><Hash size={16} /></span>
-                    <input 
-                      type="text" 
-                      placeholder="e.g. 1 or 10"
-                      value={surveyNumberPart1} 
-                      onChange={(e) => setSurveyNumberPart1(e.target.value)}
+                {/* Survey rows */}
+                <div className="form-row">
+                  <div className="form-group">
+                    <label className="form-label">Survey / Gat No. (Base) *</label>
+                    <div className="search-input-group">
+                      <input 
+                        type="text" 
+                        placeholder="e.g. 1 or 10"
+                        value={surveyNumberPart1} 
+                        onChange={(e) => setSurveyNumberPart1(e.target.value)}
+                        className="form-control"
+                        disabled={!village || status === 'initiating'}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSearchSurveys}
+                        className="search-icon-btn"
+                        disabled={!village || !surveyNumberPart1.trim() || loadingSurveys || status === 'initiating'}
+                      >
+                        {loadingSurveys ? (
+                          <RefreshCw size={16} className="spinner" />
+                        ) : (
+                          <Search size={16} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Select Survey Number Option *</label>
+                    <select
+                      value={surveyNumber}
+                      onChange={(e) => setSurveyNumber(e.target.value)}
                       className="form-control"
-                      disabled={!village || status === 'initiating'}
-                    />
+                      disabled={status === 'initiating' || surveyOptions.length === 0}
+                    >
+                      <option value="">Select Survey Number</option>
+                      {surveyOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -562,21 +586,6 @@ export default function App() {
 
                 <form onSubmit={handleSubmitCaptcha} className="flex flex-col gap-3">
                   <div className="form-group">
-                    <label className="form-label">Select Khata Number Option *</label>
-                    <select
-                      value={surveyNumber}
-                      onChange={(e) => setSurveyNumber(e.target.value)}
-                      className="form-control"
-                      disabled={status === 'executing' || surveyOptions.length === 0}
-                    >
-                      <option value="">Select Khata Number</option>
-                      {surveyOptions.map(opt => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-group">
                     <label className="form-label text-center">Enter CAPTCHA Code *</label>
                     <input 
                       type="text" 
@@ -598,7 +607,7 @@ export default function App() {
                     {status === 'executing' ? (
                       <>
                         <RefreshCw size={18} className="spinner" />
-                        Fetching 8A record...
+                        Fetching 7/12 record...
                       </>
                     ) : (
                       <>
@@ -645,10 +654,10 @@ export default function App() {
             <div className="premium-card">
               <div className="card-title-section">
                 <div className="icon-wrapper"><FileText size={18} /></div>
-                <h2>About 8A Extractor</h2>
+                <h2>About 7/12 Extractor</h2>
               </div>
               <p className="text-sm text-text-secondary mb-4">
-                This tool helps you extract official 8A land records from MahaBhulekh portal in a few simple steps. Please provide accurate details to get precise results.
+                This tool helps you extract official 7/12 land records from MahaBhulekh portal in a few simple steps. Please provide accurate details to get precise results.
               </p>
 
               <div className="features-container">
@@ -723,7 +732,7 @@ export default function App() {
               <div className="card-title-section" style={{ marginBottom: '1rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '0.75rem' }}>
                 <div className="icon-wrapper"><FileText size={20} /></div>
                 <h2 style={{ flexGrow: 1 }}>
-                  {status === 'success' ? '8A Land Record Details' : 'Structured 8A Information'}
+                  {status === 'success' ? '7/12 Land Record Details' : 'Structured 7/12 Information'}
                 </h2>
                 {status === 'success' && (
                   <div className="success-badge-container">
@@ -794,30 +803,15 @@ export default function App() {
                       {/* Summary Metadata Grid */}
                       <div className="form-row" style={{ gap: '1rem', marginBottom: '0rem' }}>
                         <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <span className="text-[10px] text-text-muted block font-bold uppercase">Khata Number (खाते क्रमांक)</span>
+                          <span className="text-[10px] text-text-muted block font-bold uppercase">Survey Number</span>
                           <span className="text-sm font-bold text-text-primary mt-0.5 block">
-                            {parsedData?.khata_details?.khata_number || result.survey_number}
-                          </span>
-                        </div>
-                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200" style={{ flexGrow: 2 }}>
-                          <span className="text-[10px] text-text-muted block font-bold uppercase">Khata Holder Name (खातेदाराचे नाव)</span>
-                          <span className="text-sm font-bold text-text-primary mt-0.5 block">
-                            {parsedData?.khata_details?.holder_name || '-'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="form-row" style={{ gap: '1rem', marginBottom: '0rem' }}>
-                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <span className="text-[10px] text-text-muted block font-bold uppercase">Total Area (एकूण क्षेत्र)</span>
-                          <span className="text-sm font-bold text-text-primary mt-0.5 block">
-                            {parsedData?.totals?.total_area || '-'} Hectare/Are
+                            {result.survey_number}
                           </span>
                         </div>
                         <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <span className="text-[10px] text-text-muted block font-bold uppercase">Total Assessment (एकूण आकारणी)</span>
+                          <span className="text-[10px] text-text-muted block font-bold uppercase">Total Area</span>
                           <span className="text-sm font-bold text-text-primary mt-0.5 block">
-                            ₹ {parsedData?.totals?.total_assessment || '-'}
+                            {totalArea} {areaUnit}
                           </span>
                         </div>
                       </div>
@@ -834,61 +828,109 @@ export default function App() {
                         </div>
                       </div>
 
-                      {/* Land records list */}
+                      {/* Ownership Ledger section */}
                       <div className="flex flex-col gap-3">
                         <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5" style={{ color: '#4338ca' }}>
-                          <Layers size={14} />
-                          Land Holdings Details (जमिनीचा तपशील)
+                          <User size={14} />
+                          Ownership Ledger
                         </h3>
 
-                        <div className="overflow-x-auto" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem', textAlign: 'left' }}>
-                            <thead>
-                              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Survey/Gat No.</th>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Holding Type</th>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Area</th>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Assessment</th>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Judi</th>
-                                <th style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#475569' }}>Remarks</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {parsedData?.land_records?.length > 0 ? (
-                                parsedData.land_records.map((record, idx) => (
-                                  <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                    <td style={{ padding: '0.6rem 0.75rem', fontWeight: 600, color: '#0f172a' }}>{record.survey_subdivision_number}</td>
-                                    <td style={{ padding: '0.6rem 0.75rem', color: '#475569' }}>{record.holding_type || '-'}</td>
-                                    <td style={{ padding: '0.6rem 0.75rem', color: '#0f172a' }}>{record.total_area} {record.area_unit}</td>
-                                    <td style={{ padding: '0.6rem 0.75rem', color: '#0f172a' }}>₹ {record.assessment || '-'}</td>
-                                    <td style={{ padding: '0.6rem 0.75rem', color: '#475569' }}>{record.judi || '-'}</td>
-                                    <td style={{ padding: '0.6rem 0.75rem', color: '#64748b', fontSize: '0.7rem' }}>{record.remarks || '-'}</td>
-                                  </tr>
-                                ))
-                              ) : (
-                                <tr>
-                                  <td colSpan={6} style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}>
-                                    No holdings extracted.
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
+                        {/* Current Owners block */}
+                        <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+                          <h4 className="text-[10px] font-bold text-status-success mb-2 uppercase tracking-wide">
+                            Current Occupants / Owners (current_entries)
+                          </h4>
+                          {parsedData?.ownership?.current_entries?.length > 0 ? (
+                            <div className="flex flex-col gap-2">
+                              {parsedData.ownership.current_entries.map((owner, idx) => (
+                                <div key={idx} className="flex justify-between items-center py-1.5 border-b border-slate-200 last:border-0 text-xs">
+                                  <span className="font-semibold text-text-primary">{owner.owner_name}</span>
+                                  <div className="flex gap-2">
+                                    {owner.account_number && (
+                                      <span className="text-[9px] bg-slate-200 px-1.5 py-0.5 rounded text-text-secondary font-bold">
+                                        A/C: {owner.account_number}
+                                      </span>
+                                    )}
+                                    {owner.area && (
+                                      <span className="text-[9px] bg-indigo-50 px-1.5 py-0.5 rounded text-indigo-600 font-bold">
+                                        Area: {owner.area}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-text-secondary">
+                              {result.record_summary?.record_summary?.current_owner || 'No current owners extracted.'}
+                            </p>
+                          )}
                         </div>
+
+                        {/* Historical Owners block */}
+                        {parsedData?.ownership?.historical_struck_entries?.length > 0 && (
+                          <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
+                            <h4 className="text-[10px] font-bold text-text-muted mb-2 uppercase tracking-wide">
+                              Struck-out / Historical Owners (historical_struck_entries)
+                            </h4>
+                            <div className="flex flex-col gap-2">
+                              {parsedData.ownership.historical_struck_entries.map((owner, idx) => (
+                                <div key={idx} className="flex justify-between items-center py-1.5 border-b border-slate-200 last:border-0 text-xs">
+                                  <span className="text-text-muted italic line-through">{owner.owner_name}</span>
+                                  <span className="text-[9px] bg-slate-200 px-1.5 py-0.5 rounded text-text-muted font-bold">
+                                    Struck
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
+
+                      {/* Crop Table section */}
+                      {parsedData?.crop_table?.present && parsedData?.crop_table?.rows?.length > 0 && (
+                        <div className="flex flex-col gap-2">
+                          <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-1.5" style={{ color: '#4338ca' }}>
+                            <TrendingUp size={14} />
+                            Crop Record Book (गाव नमुना बारा)
+                          </h3>
+                          <div className="overflow-x-auto" style={{ border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem', textAlign: 'left' }}>
+                              <thead>
+                                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                  <th style={{ padding: '0.5rem 0.75rem', fontWeight: 600, color: '#475569' }}>Year</th>
+                                  <th style={{ padding: '0.5rem 0.75rem', fontWeight: 600, color: '#475569' }}>Season</th>
+                                  <th style={{ padding: '0.5rem 0.75rem', fontWeight: 600, color: '#475569' }}>Crop Name</th>
+                                  <th style={{ padding: '0.5rem 0.75rem', fontWeight: 600, color: '#475569' }}>Area</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {parsedData.crop_table.rows.map((row, idx) => (
+                                  <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#0f172a' }}>{row[0] || '-'}</td>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#475569' }}>{row[1] || '-'}</td>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#0f172a' }}>{row[2] || '-'}</td>
+                                    <td style={{ padding: '0.5rem 0.75rem', color: '#0f172a' }}>{row[3] || '-'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Actions footer */}
                       <div className="mt-auto pt-4 border-t border-slate-100">
                         <button onClick={handleDownloadPdf} className="btn-scrape-main">
                           <Download size={18} />
-                          Download High-Fidelity 8A PDF
+                          Download High-Fidelity 7/12 PDF
                         </button>
                       </div>
                     </>
                   ) : (
                     <div className="pdf-preview-container">
                       <div className="pdf-preview-header">
-                        <span className="text-xs text-text-secondary">Official 8A Document PDF Preview</span>
+                        <span className="text-xs text-text-secondary">Official Satbara Document PDF Preview</span>
                         <button 
                           onClick={handleDownloadPdf} 
                           className="lang-block-btn py-1 px-3 text-xs flex items-center gap-1 w-auto"
@@ -901,7 +943,7 @@ export default function App() {
                       <iframe
                         src={`${API_BASE_URL}/workflows/view-pdf/${runId}`}
                         className="pdf-iframe"
-                        title="8A Utara PDF Preview"
+                        title="7/12 Utara PDF Preview"
                       />
                     </div>
                   )}
@@ -915,7 +957,7 @@ export default function App() {
       {/* Footer Section */}
       <footer className="app-footer">
         <div>
-          © 2025 MahaBhulekh 8A Extractor <span className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded text-[10px] font-bold">v1.1.0</span> All rights reserved
+          © 2025 MahaBhulekh 7/12 Extractor <span className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded text-[10px] font-bold">v1.1.0</span> All rights reserved
         </div>
         <div style={{ marginRight: '1rem' }}>
           Made with <span style={{ color: '#ec4899' }}>❤️</span> for Maharashtra

@@ -5,9 +5,9 @@ from __future__ import annotations
 BASE_URL = "https://bhulekh.mahabhumi.gov.in/"
 
 DEFAULT_LANGUAGE = "mr_in"
-DEFAULT_RECORD_TYPE = "Select8A"
+DEFAULT_RECORD_TYPE = "SelectSatbara"
 DEFAULT_SEARCH_TYPE_RADIO = "17"
-DEFAULT_SEARCH_TYPE_DROPDOWN = "7"
+DEFAULT_SEARCH_TYPE_DROPDOWN = "2"
 DEFAULT_RBTN_ULPIN = "Know-no"
 
 DEFAULT_TIMEOUT_SECONDS = 30
@@ -99,21 +99,12 @@ DEFAULT_STATE_HIDDEN_FIELDS = (
 )
 
 KNOWN_RESULT_MARKERS = (
-    "à¤—à¤¾à¤µ à¤¨à¤®à¥ à¤¨à¤¾",
+    "à¤—à¤¾à¤µ à¤¨à¤®à¥à¤¨à¤¾",
     "Village Form XII",
     "ContentPlaceHolder1_ImgPC",
-    "à¤ªà¥ à¤°à¤²à¤‚à¤¬à¤¿à¤¤ à¤«à¥‡à¤°à¤«à¤¾à¤°",
+    "à¤ªà¥à¤°à¤²à¤‚à¤¬à¤¿à¤¤ à¤«à¥‡à¤°à¤«à¤¾à¤°",
     "à¤¶à¥‡à¤µà¤Ÿà¤šà¤¾ à¤«à¥‡à¤°à¤«à¤¾à¤°",
-    "à¤­à¥‚à¤®à¤¾à¤ªà¤¨ à¤•à¥ à¤°à¤®à¤¾à¤‚à¤• à¤µ à¤‰à¤ªà¤µà¤¿à¤­à¤¾à¤—",
-    "गाव नमुना आठ-अ",
-    "à¤†à¤ -à¤…",
-    "गाव नमुना ८-अ",
-    "गाव नमुना ८अ",
-    "Village Form VIII-A",
-    "Form VIII-A",
-    "गाव नमुना आठ",
-    "खातेदार",
-    "एकत्रित खाते",
+    "à¤­à¥‚à¤®à¤¾à¤ªà¤¨ à¤•à¥à¤°à¤®à¤¾à¤‚à¤• à¤µ à¤‰à¤ªà¤µà¤¿à¤­à¤¾à¤—",
 )
 
 KNOWN_SESSION_EXPIRED_MARKERS = (

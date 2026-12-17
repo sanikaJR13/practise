@@ -17,4 +17,4 @@ class WorkflowRun(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "workflow_runs_8a"
+        db_table = "workflow_runs"

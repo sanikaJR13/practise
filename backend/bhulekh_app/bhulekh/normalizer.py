@@ -16,14 +16,17 @@ def detect_result_markers(text: str) -> list[str]:
 
 def _report_has_substantive_record_data(report: dict) -> bool:
     header = report.get("header", {})
-    khata = report.get("khata_details", {})
-    land_records = report.get("land_records", [])
+    ownership = report.get("ownership", {})
+    rights = report.get("rights_and_mutation", {})
+    crop_table = report.get("crop_table", {})
 
     return any(
         (
-            bool(header.get("district") or header.get("village")),
-            bool(khata.get("khata_number")),
-            bool(land_records),
+            bool(header.get("survey_subdivision_number") or header.get("pu_id") or header.get("village")),
+            bool(ownership.get("historical_struck_entries")),
+            bool(ownership.get("current_entries")),
+            bool(rights),
+            bool(crop_table.get("present")),
         )
     )
 
@@ -56,12 +59,10 @@ def build_normalized_result(
     final_text_excerpt = truncate_text(raw_result.final_text or extract_visible_text(raw_result.final_html))
     record_summary = None
     if raw_result.record_report:
-        import json
         record_summary = {
             "record_html_found": raw_result.record_report.get("source", {}).get("record_html_found"),
-            "crop_section_present": False,
-            "crop_status": "crop_section_not_found",
-            "record_json": json.dumps(raw_result.record_report),
+            "crop_section_present": raw_result.record_report.get("crop_table", {}).get("present"),
+            "crop_status": raw_result.record_report.get("crop_table", {}).get("status"),
         }
     return BhulekhNormalizedResult(
         run_id=state.run_id,
