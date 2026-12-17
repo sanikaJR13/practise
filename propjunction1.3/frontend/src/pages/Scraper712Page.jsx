@@ -228,6 +228,7 @@ export default function App() {
         body: JSON.stringify({
           run_id: runId,
           captcha_text: captchaText,
+          survey_number: surveyNumber,
         }),
       });
 
