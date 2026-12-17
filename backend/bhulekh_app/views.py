@@ -305,10 +305,18 @@ def submit_captcha(request):
         req = json.loads(request.body.decode("utf-8"))
         run_id = req["run_id"]
         captcha_text = req["captcha_text"]
+        survey_number = req.get("survey_number")
     except Exception as e:
         return JsonResponse({"detail": f"Invalid JSON body: {str(e)}"}, status=400)
 
     db_run = get_object_or_404(WorkflowRun, run_id=run_id)
+    survey_number = survey_number or db_run.survey_number
+    if not survey_number:
+        return JsonResponse({"detail": "Invalid JSON body: 'survey_number'"}, status=400)
+
+    # Update the final selected survey number in db_run so restore_bhulekh_workflow uses it
+    db_run.survey_number = survey_number
+    db_run.save()
     
     try:
         workflow = restore_bhulekh_workflow(db_run)
