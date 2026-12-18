@@ -4,7 +4,8 @@ import logging
 import threading
 import re
 import datetime
-from django.db import connection, transaction
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from django.db import close_old_connections, connection, transaction
 from rest_framework import viewsets, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -16,6 +17,7 @@ from scrapers.igr.workflow import IGRInput, IGRWorkflow, IGRResult
 from scrapers.igr.constants import FIELD_DISTRICT, FIELD_TALUKA, FIELD_VILLAGE
 
 logger = logging.getLogger("igr_django_api")
+MAX_PARALLEL_IGR_YEARS = max(1, min(5, int(os.environ.get("IGR_MAX_PARALLEL_YEARS", "3"))))
 
 # Simple in-memory cache for locations
 LOCATIONS_CACHE = {
@@ -147,76 +149,73 @@ def get_villages(request):
 # ----------------------------------------------------
 def run_igr_scraper_in_background(workflow_id, property_id, year_from, year_to):
     try:
-        # Fetch records
         workflow = WorkflowRun.objects.get(id=workflow_id)
         db_property = Property.objects.get(id=property_id)
+        property_data = {
+            "district_code": db_property.district_code,
+            "taluka_code": db_property.taluka_code,
+            "village_code": db_property.village_code,
+            "district_name": db_property.district_name,
+            "taluka_name": db_property.taluka_name,
+            "village_name": db_property.village_name,
+            "survey_number": db_property.survey_number,
+            "property_number": db_property.property_number,
+        }
+
+        years = list(range(year_from, year_to + 1))
+        if not years:
+            raise ValueError("year_to must be greater than or equal to year_from.")
 
         workflow.status = "running"
         workflow.current_step = "igr_exec"
-        workflow.save()
-
-        years = list(range(year_from, year_to + 1))
         workflow.total_steps = len(years)
         workflow.completed_steps = 0
         workflow.save()
 
-        years_payload = []
-
-        for year in years:
-            # Create a source run record for the year
+        def scrape_year(year):
+            close_old_connections()
+            source_run = None
             source_run_id = f"sr-{uuid.uuid4().hex[:8]}"
-            source_run = SourceRun.objects.create(
-                id=source_run_id,
-                workflow_run=workflow,
-                source_name="igr",
-                source_year=year,
-                status="running",
-                workflow_step="igr_exec",
-                input_payload={"year": year, "property_number": db_property.property_number}
-            )
-
-            logger.info(f"Starting IGR scrape for workflow {workflow_id}, year {year}")
-
             try:
-                # Setup IGR Workflow
+                source_run = SourceRun.objects.create(
+                    id=source_run_id,
+                    workflow_run_id=workflow_id,
+                    source_name="igr",
+                    source_year=year,
+                    status="running",
+                    workflow_step="igr_exec",
+                    run_dir=source_run_id,
+                    input_payload={"year": year, "property_number": property_data["property_number"]}
+                )
+                logger.info("Starting IGR scrape for workflow %s, year %s", workflow_id, year)
+
                 igr_input = IGRInput(
-                    district=db_property.district_code,
-                    taluka=db_property.taluka_code,
-                    village=db_property.village_code,
-                    property_number=db_property.property_number,
+                    district=property_data["district_code"],
+                    taluka=property_data["taluka_code"],
+                    village=property_data["village_code"],
+                    property_number=property_data["property_number"],
                     year=year
                 )
-                
                 igr_wf = IGRWorkflow(
                     igr_input=igr_input,
                     artifact_root="runs_igr",
                     run_id=source_run_id
                 )
-                
                 igr_wf.start()
-                source_run.run_dir = igr_wf.run_id
-                
                 result = igr_wf.run()
 
                 if result.status not in {"success", "empty"}:
                     raise Exception(f"Unexpected result status: {result.status}")
 
-                # Success
-                source_run.status = "completed"
-                source_run.completed_at = datetime.datetime.utcnow()
-                
-                # Extract canonical transactions & ownership
                 transactions = result.transactions
-                
-                # Inferred fields
                 inferred_survey = ""
                 for txn in transactions:
                     desc = txn.get("PropertyDescription") or ""
-                    match = re.search(r"सर्व्हे\s*नं\.?\s*([0-9A-Za-z/-]+)", desc) or re.search(r"गट\s*नं\.?\s*([0-9A-Za-z/-]+)", desc)
+                    match = re.search(r"à¤¸à¤°à¥à¤µà¥à¤¹à¥‡\s*à¤¨à¤‚\.?\s*([0-9A-Za-z/-]+)", desc) or re.search(r"à¤—à¤Ÿ\s*à¤¨à¤‚\.?\s*([0-9A-Za-z/-]+)", desc)
                     if match:
                         inferred_survey = match.group(1).strip()
                         break
-                        
+
                 inferred_owner = ""
                 for txn in transactions:
                     owner = txn.get("PurchaserName") or ""
@@ -244,71 +243,80 @@ def run_igr_scraper_in_background(workflow_id, property_id, year_from, year_to):
                             "type": "acquired"
                         })
 
+                selected_labels = {
+                    "district": property_data["district_name"],
+                    "taluka": property_data["taluka_name"],
+                    "village": property_data["village_name"]
+                }
                 canonical_data = {
                     "source": "igr",
                     "run_id": result.run_id,
                     "year": year,
                     "status": result.status,
-                    "survey_number_text": inferred_survey or db_property.survey_number,
-                    "property_number": inferred_survey or db_property.property_number,
+                    "survey_number_text": inferred_survey or property_data["survey_number"],
+                    "property_number": inferred_survey or property_data["property_number"],
                     "current_owner": inferred_owner,
                     "co_owners": [],
                     "transaction_count": len(transactions),
                     "transactions": recent_transactions,
                     "ownership_history": ownership_history,
                     "all_transactions": transactions,
-                    "selected_labels": {
-                        "district": db_property.district_name,
-                        "taluka": db_property.taluka_name,
-                        "village": db_property.village_name
-                    }
+                    "selected_labels": selected_labels
                 }
-
                 result_summary = {
                     "status": result.status,
                     "year": year,
                     "transaction_count": len(transactions),
                     "run_id": result.run_id,
-                    "selected_labels": canonical_data["selected_labels"],
+                    "selected_labels": selected_labels,
                     "sample_transactions": transactions[:3],
                     "workflow_step": "result_ready"
                 }
 
+                source_run.status = "completed"
+                source_run.completed_at = datetime.datetime.now(datetime.timezone.utc)
                 source_run.metadata = {
                     "run_id": result.run_id,
                     "captcha_status": "solved_automatically",
                     "result": result_summary,
                     "canonical_data": canonical_data
                 }
-                
-                years_payload.append({
-                    "year": year,
-                    "status": "completed",
-                    "result": result_summary
-                })
+                source_run.save()
+                logger.info("Completed IGR scrape for year %s, found %s transactions", year, len(transactions))
+                return {"year": year, "status": "completed", "result": result_summary}
+            except Exception as exc:
+                logger.error("Error scraping year %s: %s", year, exc, exc_info=True)
+                if source_run is not None:
+                    source_run.status = "failed"
+                    source_run.error_message = str(exc)
+                    source_run.completed_at = datetime.datetime.now(datetime.timezone.utc)
+                    source_run.save()
+                return {"year": year, "status": "failed", "error_message": str(exc)}
+            finally:
+                close_old_connections()
 
-                workflow.completed_steps += 1
-                logger.info(f"Completed IGR scrape for year {year}, found {len(transactions)} txns")
-                
-            except Exception as e:
-                logger.error(f"Error scraping year {year}: {e}", exc_info=True)
-                source_run.status = "failed"
-                source_run.error_message = str(e)
-                source_run.completed_at = datetime.datetime.utcnow()
-                
-                years_payload.append({
-                    "year": year,
-                    "status": "failed",
-                    "error_message": str(e)
-                })
-            
-            source_run.save()
-            workflow.save()
+        years_payload = []
+        worker_count = min(MAX_PARALLEL_IGR_YEARS, len(years))
+        logger.info(
+            "Running IGR year searches with %s parallel workers for workflow %s",
+            worker_count,
+            workflow_id,
+        )
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            future_years = {executor.submit(scrape_year, year): year for year in years}
+            for future in as_completed(future_years):
+                year = future_years[future]
+                try:
+                    years_payload.append(future.result())
+                except Exception as exc:
+                    logger.error("Year worker failed unexpectedly for %s: %s", year, exc, exc_info=True)
+                    years_payload.append({"year": year, "status": "failed", "error_message": str(exc)})
+                workflow.completed_steps = len(years_payload)
+                workflow.save(update_fields=["completed_steps", "updated_at"])
 
-        # Update Workflow Run Overall status
-        all_completed = all(y["status"] == "completed" for y in years_payload)
-        any_completed = any(y["status"] == "completed" for y in years_payload)
-        
+        years_payload.sort(key=lambda item: item["year"])
+        all_completed = all(item["status"] == "completed" for item in years_payload)
+        any_completed = any(item["status"] == "completed" for item in years_payload)
         workflow.status = "completed" if all_completed else ("partial" if any_completed else "failed")
         workflow.current_step = "completed"
         workflow.result_json = {
@@ -321,13 +329,12 @@ def run_igr_scraper_in_background(workflow_id, property_id, year_from, year_to):
             }
         }
         workflow.save()
-        logger.info(f"Workflow {workflow_id} execution completed with status {workflow.status}")
-
-    except Exception as e:
-        logger.error(f"Error in overall workflow thread: {e}", exc_info=True)
+        logger.info("Workflow %s execution completed with status %s", workflow_id, workflow.status)
+    except Exception as exc:
+        logger.error("Error in overall workflow thread: %s", exc, exc_info=True)
     finally:
+        close_old_connections()
         connection.close()
-
 
 # ----------------------------------------------------
 # API Views

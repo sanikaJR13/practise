@@ -41,6 +41,20 @@ function parseDate(value) {
     return null
   }
 
+  const dayFirst = String(value).trim().match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/)
+  if (dayFirst) {
+    const [, dayText, monthText, yearText] = dayFirst
+    const parsedDayFirst = new Date(Number(yearText), Number(monthText) - 1, Number(dayText))
+    if (
+      parsedDayFirst.getFullYear() === Number(yearText) &&
+      parsedDayFirst.getMonth() === Number(monthText) - 1 &&
+      parsedDayFirst.getDate() === Number(dayText)
+    ) {
+      return parsedDayFirst
+    }
+    return null
+  }
+
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
@@ -153,7 +167,7 @@ function normalizeTransactionType(value) {
     return 'Partition'
   }
 
-  return toTitleCase(value)
+  return toTitleCase(text)
 }
 
 function normalizePartyName(value, fallback) {
@@ -247,7 +261,8 @@ function parseSurveyReference(...sources) {
 
   const labelledSurvey =
     combined.match(/(?:survey|gat)\s*(?:no\.?|number)?\s*[:#-]?\s*([a-z0-9/-]+)/i) ||
-    combined.match(/property\s*(?:no\.?|number)?\s*[:#-]?\s*([a-z0-9/-]+)/i)
+    combined.match(/property\s*(?:no\.?|number)?\s*[:#-]?\s*([a-z0-9/-]+)/i) ||
+    combined.match(/(?:गट|भूमापन)\s*(?:नं\.?|क्रमांक)\s*[:#-]?\s*([a-z0-9/-]+)/i)
   const embeddedSurvey = combined.match(/\b([0-9]{1,5}[a-z]?(?:\/[0-9a-z-]+)+)\b/i)
   const labelledHissa = combined.match(/hissa\s*(?:no\.?|number)?\s*[:#-]?\s*([a-z0-9/-]+)/i)
 
@@ -476,6 +491,7 @@ export function normalizeTransaction(transaction, context = {}) {
   return {
     id:
       firstDefined(sourceTransaction.id, sourceTransaction.run_id) ??
+      sourceTransaction.DocNo ??
       `txn-${context.sourceYear ?? 'na'}-${context.index ?? 0}-${type.toLowerCase().replace(/\s+/g, '-')}`,
     sequenceNumber: Number(context.index ?? 0) + 1,
     year: inferredYear,
@@ -522,7 +538,13 @@ function buildQueryReference(source, transactions) {
     null
   const resultPayload = source?.resultPayload ?? source?.result ?? source?.metadata?.result ?? {}
   const latestDescription = transactions[0]?.propertyDescription ?? ''
+  const explicitSurveyNumber = firstDefined(
+    source?.property?.surveyNumber,
+    source?.property?.survey_number,
+    source?.property?.gatNumber
+  )
   const parsed = parseSurveyReference(
+    explicitSurveyNumber ? `Survey ${explicitSurveyNumber}` : null,
     canonicalData?.survey_number_text,
     canonicalData?.property_number,
     resultPayload?.survey_number_text,
@@ -1283,6 +1305,7 @@ function buildContractBackedSource(source, contract) {
 
   return {
     ...rawSource,
+    property: contract.property,
     id: firstDefined(rawSource.id, contract.sourceRuns?.[0]?.id, 'igr-contract'),
     workflowRunId: firstDefined(rawSource.workflowRunId, rawSource.workflow_run, contract.workflowId),
     sourceName: firstDefined(rawSource.sourceName, rawSource.source_name, 'igr'),

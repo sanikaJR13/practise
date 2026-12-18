@@ -118,9 +118,9 @@ export function PropertyIdentityHero({ hero, technical, matchConfidence, onExpor
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <HeroStat
             icon={MapPinned}
-            label="Survey / Property"
-            value={`Survey ${hero.surveyNumber}`}
-            detail={`Property ${hero.propertyNumber} / Hissa ${hero.hissaNumber}`}
+            label="IGR Property Number"
+            value={hero.propertyNumber}
+            detail="Exact property number submitted to the IGR portal"
           />
           <HeroStat
             icon={MapPinned}

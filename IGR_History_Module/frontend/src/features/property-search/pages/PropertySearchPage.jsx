@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ShieldCheck, MapPin, FileText, BrainCircuit, SearchCheck, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -54,35 +54,41 @@ export function PropertySearchPage() {
 
   // Clear sub-dropdowns on parent change
   useEffect(() => {
-    setForm((prev) => ({ ...prev, talukaValue: '', villageValue: '' }));
+    setForm((prev) => ({ ...prev, talukaValue: '', villageValue: '', propertyNumber: '' }));
   }, [form.districtValue]);
 
   useEffect(() => {
-    setForm((prev) => ({ ...prev, villageValue: '' }));
+    setForm((prev) => ({ ...prev, villageValue: '', propertyNumber: '' }));
   }, [form.talukaValue]);
+
+  useEffect(() => {
+    setForm((prev) => ({ ...prev, propertyNumber: '' }));
+  }, [form.villageValue]);
 
   // Start Workflow Mutation
   const startWorkflowMutation = useMutation({
     mutationFn: async (payload) => {
+      const exactPropertyNumber = form.propertyNumber.trim();
       // Step A: Ensure property is created
       const districtLabel = districtsQuery.data?.find((d) => d.value === form.districtValue)?.label || '';
       const talukaLabel = talukasQuery.data?.find((t) => t.value === form.talukaValue)?.label || '';
       const villageLabel = villagesQuery.data?.find((v) => v.value === form.villageValue)?.label || '';
 
       const propertyPayload = {
-        label: `${form.propertyNumber} / ${villageLabel}`,
+        label: `${exactPropertyNumber} / ${villageLabel}`,
         district_name: districtLabel,
         taluka_name: talukaLabel,
         village_name: villageLabel,
-        survey_number: form.propertyNumber,
+        survey_number: exactPropertyNumber,
         subdivision_number: '',
-        property_number: form.propertyNumber,
+        property_number: exactPropertyNumber,
         metadata: {
           workflow_type: 'igr_only',
           selection: {
             district_code: form.districtValue,
             taluka_code: form.talukaValue,
-            village_code: form.villageValue
+            village_code: form.villageValue,
+            igr_property_number: exactPropertyNumber
           }
         }
       };
@@ -95,7 +101,7 @@ export function PropertySearchPage() {
         workflow_type: 'igr_only',
         sources: {
           igr: {
-            property_number: form.propertyNumber
+            property_number: exactPropertyNumber
           }
         },
         year_from: Number(form.yearFrom),
@@ -115,7 +121,7 @@ export function PropertySearchPage() {
     if (!form.districtValue) errors.districtValue = 'District is required';
     if (!form.talukaValue) errors.talukaValue = 'Taluka is required';
     if (!form.villageValue) errors.villageValue = 'Village is required';
-    if (!form.propertyNumber?.trim()) errors.propertyNumber = 'Property number is required';
+    if (!form.propertyNumber?.trim()) errors.propertyNumber = 'IGR property number is required';
     if (!form.yearFrom) errors.yearFrom = 'Year from is required';
     if (!form.yearTo) errors.yearTo = 'Year to is required';
 
@@ -136,7 +142,7 @@ export function PropertySearchPage() {
             Maharashtra IGR History Scraper
           </h1>
           <p className="max-w-2xl text-sm leading-7 text-on-surface-variant sm:text-base">
-            Select a target district, taluka, and village. Provide a property number to scan, retrieve, and visualize the complete registry transaction sequence across years.
+            Select a target district, taluka, and village, then enter the exact property number used by the IGR portal.
           </p>
         </div>
 
@@ -240,14 +246,17 @@ export function PropertySearchPage() {
           </div>
 
           <div className="grid gap-6 md:grid-cols-3">
-            <Field error={formErrors.propertyNumber} label="Property Number" requirement="E.g. Survey, CTS, or Gat number">
+            <Field error={formErrors.propertyNumber} label="IGR Property Number" requirement="Enter it exactly as accepted by the IGR portal">
               <TextInput
                 id="propertyNumberInput"
-                placeholder="Enter property number..."
+                placeholder="e.g. 1\\73\\53"
                 value={form.propertyNumber}
                 onChange={(e) => setForm((prev) => ({ ...prev, propertyNumber: e.target.value }))}
               />
             </Field>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-3">
 
             <Field error={formErrors.yearFrom} label="From Year" requirement="Starting search range">
               <TextInput

@@ -47,12 +47,12 @@ function parseTransaction(rawTransaction, run, yearValue, index) {
   const parties = compactText(firstDefined(item.parties, item.partiesLabel));
   const [partySeller = '', partyBuyer = ''] = parties.split('->').map((part) => compactText(part));
   const sellerNames = toArray(
-    firstDefined(item.seller_names, item.sellers, item.from_party, item.fromParty, item.seller, partySeller)
+    firstDefined(item.seller_names, item.sellers, item.from_party, item.fromParty, item.seller, item.SellerName, partySeller)
   ).filter(Boolean).map((entry) => String(entry));
   const buyerNames = toArray(
-    firstDefined(item.buyer_names, item.buyers, item.to_party, item.toParty, item.buyer, item.purchaser_name, partyBuyer)
+    firstDefined(item.buyer_names, item.buyers, item.to_party, item.toParty, item.buyer, item.purchaser_name, item.PurchaserName, partyBuyer)
   ).filter(Boolean).map((entry) => String(entry));
-  const documentNumber = firstDefined(item.document_number, item.doc_no, item.documentNo, item.registration_no);
+  const documentNumber = firstDefined(item.document_number, item.doc_no, item.documentNo, item.registration_no, item.DocNo);
   const registrationYear = firstDefined(item.registration_year, item.year, yearValue);
   const registrationDate = firstDefined(item.registration_date, item.date, item.RDate, item.document_date);
   const propertyDescription = firstDefined(
@@ -71,8 +71,8 @@ function parseTransaction(rawTransaction, run, yearValue, index) {
     documentType: sanitizeUnsafeLabel(
       firstDefined(item.document_type, item.doc_type, item.type, item.DName, 'Registry event')
     ),
-    sroName: firstDefined(item.sro_name, item.sroName),
-    sroCode: firstDefined(item.sro_code, item.sroCode),
+    sroName: firstDefined(item.sro_name, item.sroName, item.SROName),
+    sroCode: firstDefined(item.sro_code, item.sroCode, item.SROCode),
     sellerNames,
     buyerNames,
     propertyDescription,
